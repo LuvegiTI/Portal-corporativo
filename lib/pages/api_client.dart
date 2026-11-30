@@ -81,8 +81,8 @@ class ApiClient {
           await prefs.setString('token', tokenNuevo);
         }
 
-        final permisosNuevos =
-            (response.data['permisos'] as List?)?.cast<String>();
+        final permisosNuevos = (response.data['permisos'] as List?)
+            ?.cast<String>();
         if (permisosNuevos != null) {
           await prefs.setStringList('permisos', permisosNuevos);
         }
@@ -91,11 +91,7 @@ class ApiClient {
 
       // ok:false con 200/5xx = error del servidor. NO cerrar sesión.
     } catch (e) {
-      // Solo el 401 significa sesión inválida. Un 500 (BD lenta o caída)
-      // es transitorio y no debe expulsar al usuario.
-      if (e is DioException && e.response?.statusCode == 401) {
-        await _forzarLogout();
-      }
+      debugPrint('[ApiClient] No se pudo verificar la sesión: $e');
     }
   }
 
@@ -109,25 +105,30 @@ class ApiClient {
 
     _logoutInProgress = true;
 
-    _sessionTimer?.cancel();
+    try {
+      _sessionTimer?.cancel();
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('token');
+      if (token == null || token.isEmpty) return;
 
-    navigatorKey.currentState?.pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const LoginPage()),
-      (route) => false,
-    );
+      await prefs.clear();
 
-    if (navigatorKey.currentContext != null) {
-      ScaffoldMessenger.of(navigatorKey.currentContext!).showSnackBar(
-        const SnackBar(
-          content: Text("Tu sesión ha sido cerrada."),
-          backgroundColor: Colors.redAccent,
-        ),
+      navigatorKey.currentState?.pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LoginPage()),
+        (route) => false,
       );
-    }
 
-    _logoutInProgress = false;
+      if (navigatorKey.currentContext != null) {
+        ScaffoldMessenger.of(navigatorKey.currentContext!).showSnackBar(
+          const SnackBar(
+            content: Text("Tu sesión ha sido cerrada."),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    } finally {
+      _logoutInProgress = false;
+    }
   }
 }
