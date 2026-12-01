@@ -30,6 +30,7 @@ class _AdminCuestionarioPageState extends State<AdminCuestionarioPage> {
   String? _error;
   String _estado = 'BORRADOR';
   List<EncuestaPregunta> _preguntas = [];
+  bool get _soloLectura => _estado == 'ABIERTA';
 
   @override
   void initState() {
@@ -110,6 +111,7 @@ class _AdminCuestionarioPageState extends State<AdminCuestionarioPage> {
   }
 
   Future<void> _guardarPregunta({EncuestaPregunta? pregunta}) async {
+    if (_soloLectura) return;
     final nombreCtrl = TextEditingController(text: pregunta?.nombre ?? '');
     final ok = await showDialog<bool>(
       context: context,
@@ -173,6 +175,7 @@ class _AdminCuestionarioPageState extends State<AdminCuestionarioPage> {
   }
 
   Future<void> _eliminarPregunta(EncuestaPregunta pregunta) async {
+    if (_soloLectura) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -209,6 +212,7 @@ class _AdminCuestionarioPageState extends State<AdminCuestionarioPage> {
     EncuestaPregunta pregunta, {
     EncuestaOpcion? opcion,
   }) async {
+    if (_soloLectura) return;
     final nombreCtrl = TextEditingController(text: opcion?.nombre ?? '');
 
     final ok = await showDialog<bool>(
@@ -268,6 +272,7 @@ class _AdminCuestionarioPageState extends State<AdminCuestionarioPage> {
   }
 
   Future<void> _eliminarOpcion(EncuestaOpcion opcion) async {
+    if (_soloLectura) return;
     try {
       await widget.service.eliminarOpcion(token: widget.token, id: opcion.id);
       await _cargar();
@@ -413,12 +418,16 @@ class _AdminCuestionarioPageState extends State<AdminCuestionarioPage> {
                       spacing: LuvegiSpacing.sm,
                       runSpacing: LuvegiSpacing.sm,
                       children: [
-                        FilledButton.icon(
-                          onPressed: () => _guardarPregunta(),
-                          icon: const Icon(Icons.add_circle_outline, size: 18),
-                          label: const Text('Agregar pregunta'),
-                        ),
-                        if (_estado != 'CERRADA')
+                        if (!_soloLectura)
+                          FilledButton.icon(
+                            onPressed: () => _guardarPregunta(),
+                            icon: const Icon(
+                              Icons.add_circle_outline,
+                              size: 18,
+                            ),
+                            label: const Text('Agregar pregunta'),
+                          ),
+                        if (!_soloLectura && _estado != 'CERRADA')
                           OutlinedButton.icon(
                             onPressed: _abrirOCerrar,
                             icon: Icon(
@@ -439,8 +448,10 @@ class _AdminCuestionarioPageState extends State<AdminCuestionarioPage> {
                     if (_preguntas.isEmpty)
                       _card(
                         child: Text(
-                          'Agrega al menos una pregunta y una respuesta antes '
-                          'de abrir la encuesta.',
+                          _soloLectura
+                              ? 'No hay preguntas configuradas.'
+                              : 'Agrega al menos una pregunta y una respuesta '
+                                    'antes de abrir la encuesta.',
                           style: LuvegiText.bodySecondary,
                         ),
                       )
@@ -491,19 +502,21 @@ class _AdminCuestionarioPageState extends State<AdminCuestionarioPage> {
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: 'Editar pregunta',
-                onPressed: () => _guardarPregunta(pregunta: pregunta),
-                icon: const Icon(Icons.edit_outlined),
-              ),
-              IconButton(
-                tooltip: 'Eliminar pregunta',
-                onPressed: () => _eliminarPregunta(pregunta),
-                icon: const Icon(
-                  Icons.delete_outline,
-                  color: LuvegiColors.error,
+              if (!_soloLectura) ...[
+                IconButton(
+                  tooltip: 'Editar pregunta',
+                  onPressed: () => _guardarPregunta(pregunta: pregunta),
+                  icon: const Icon(Icons.edit_outlined),
                 ),
-              ),
+                IconButton(
+                  tooltip: 'Eliminar pregunta',
+                  onPressed: () => _eliminarPregunta(pregunta),
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    color: LuvegiColors.error,
+                  ),
+                ),
+              ],
             ],
           ),
           const Divider(height: LuvegiSpacing.lg),
@@ -524,32 +537,37 @@ class _AdminCuestionarioPageState extends State<AdminCuestionarioPage> {
                   opcion.nombre,
                   style: LuvegiText.body.copyWith(fontWeight: FontWeight.w700),
                 ),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: 'Editar respuesta',
-                      onPressed: () => _guardarOpcion(pregunta, opcion: opcion),
-                      icon: const Icon(Icons.edit_outlined),
-                    ),
-                    IconButton(
-                      tooltip: 'Eliminar respuesta',
-                      onPressed: () => _eliminarOpcion(opcion),
-                      icon: const Icon(
-                        Icons.delete_outline,
-                        color: LuvegiColors.error,
+                trailing: _soloLectura
+                    ? null
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Editar respuesta',
+                            onPressed: () =>
+                                _guardarOpcion(pregunta, opcion: opcion),
+                            icon: const Icon(Icons.edit_outlined),
+                          ),
+                          IconButton(
+                            tooltip: 'Eliminar respuesta',
+                            onPressed: () => _eliminarOpcion(opcion),
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              color: LuvegiColors.error,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
               ),
             ),
-          const SizedBox(height: LuvegiSpacing.sm),
-          OutlinedButton.icon(
-            onPressed: () => _guardarOpcion(pregunta),
-            icon: const Icon(Icons.add_circle_outline, size: 18),
-            label: const Text('Agregar respuesta'),
-          ),
+          if (!_soloLectura) ...[
+            const SizedBox(height: LuvegiSpacing.sm),
+            OutlinedButton.icon(
+              onPressed: () => _guardarOpcion(pregunta),
+              icon: const Icon(Icons.add_circle_outline, size: 18),
+              label: const Text('Agregar respuesta'),
+            ),
+          ],
         ],
       ),
     );

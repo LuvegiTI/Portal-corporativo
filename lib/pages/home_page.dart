@@ -1337,8 +1337,8 @@ class _HomePageState extends State<HomePage> {
                       if (canAdminEncuestas)
                         drawerTile(
                           icon: Icons.list_alt_outlined,
-                          title: 'Administrar Encuestas',
-                          tab: 'Administrar Encuestas',
+                          title: 'Administrar Procesos',
+                          tab: 'Administrar Procesos',
                         ),
                     ],
                   ),

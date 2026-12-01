@@ -915,7 +915,8 @@ class _AdminEncuestasPageState extends State<AdminEncuestasPage> {
               _avisoSinHabilitados(encuesta),
               const SizedBox(height: LuvegiSpacing.md),
             ],
-            if (!cerrada) ...[
+            if (!cerrada &&
+                (esPostulacion || encuesta.estado != 'ABIERTA')) ...[
               _checklistConfiguracion(encuesta),
               const SizedBox(height: LuvegiSpacing.md),
             ],
@@ -935,7 +936,13 @@ class _AdminEncuestasPageState extends State<AdminEncuestasPage> {
                       esPostulacion ? Icons.rule : Icons.list_alt,
                       size: 18,
                     ),
-                    label: const Text('Configurar'),
+                    label: Text(
+                      encuesta.estado == 'ABIERTA'
+                          ? esPostulacion
+                                ? 'Ver requisitos'
+                                : 'Ver configuración'
+                          : 'Configurar',
+                    ),
                   ),
                 if (esPostulacion && !cerrada)
                   OutlinedButton.icon(
@@ -943,7 +950,13 @@ class _AdminEncuestasPageState extends State<AdminEncuestasPage> {
                     icon: const Icon(Icons.groups_outlined, size: 18),
                     label: const Text('Ver inscritos'),
                   ),
-                if (!cerrada || !esPostulacion)
+                if (cerrada && !esPostulacion)
+                  OutlinedButton.icon(
+                    onPressed: () => _verParticipacion(encuesta),
+                    icon: const Icon(Icons.group_outlined, size: 18),
+                    label: const Text('Ver participación'),
+                  ),
+                if (!cerrada)
                   PopupMenuButton<String>(
                     tooltip: 'Más acciones',
                     icon: const Icon(Icons.more_horiz),
@@ -959,7 +972,7 @@ class _AdminEncuestasPageState extends State<AdminEncuestasPage> {
                             title: Text('Editar'),
                           ),
                         ),
-                      if (!cerrada)
+                      if (esPostulacion && !cerrada)
                         const PopupMenuItem(
                           value: 'programar',
                           child: ListTile(
@@ -979,22 +992,16 @@ class _AdminEncuestasPageState extends State<AdminEncuestasPage> {
                             title: Text('Participación'),
                           ),
                         ),
-                      // "Abrir postulaciones" solo aparece cuando ya hay
-                      // requisitos registrados.
-                      if (!cerrada &&
-                          encuesta.estado != 'ABIERTA' &&
-                          (!esPostulacion || (encuesta.requisitos ?? 0) > 0))
+                      if (!esPostulacion &&
+                          !cerrada &&
+                          encuesta.estado != 'ABIERTA')
                         PopupMenuItem(
                           value: 'abrir',
                           child: ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
                             leading: const Icon(Icons.play_arrow, size: 18),
-                            title: Text(
-                              esPostulacion
-                                  ? 'Abrir postulaciones'
-                                  : 'Abrir ahora',
-                            ),
+                            title: const Text('Abrir ahora'),
                           ),
                         ),
                       if (encuesta.estado == 'BORRADOR')
@@ -1097,7 +1104,11 @@ class _AdminEncuestasPageState extends State<AdminEncuestasPage> {
     return FilledButton.icon(
       onPressed: () => _programarEncuesta(encuesta),
       icon: const Icon(Icons.event_available_outlined, size: 18),
-      label: const Text('Programar'),
+      label: Text(
+        encuesta.votacionInicio != null && encuesta.votacionFin != null
+            ? 'Editar programación'
+            : 'Programar',
+      ),
       style: estilo,
     );
   }
@@ -1391,6 +1402,7 @@ class _AdminEncuestasPageState extends State<AdminEncuestasPage> {
       service: _service,
       token: widget.token,
       encuestaId: encuesta.id,
+      soloLectura: encuesta.estado == 'ABIERTA',
     );
     if (!mounted) return;
     await _cargar();
@@ -1771,6 +1783,7 @@ class _EncuestaDetallePageState extends State<_EncuestaDetallePage> {
       widget.soloInscritos || _tipo == 'POSTULACION' || _tieneRequisitos;
 
   bool get _esCuestionario => _tipo == 'CUESTIONARIO' && !_esPostulacion;
+  bool get _configuracionSoloLectura => !_esPostulacion && _estado == 'ABIERTA';
 
   /// Si ya hay requisitos cargados, el flujo es de postulacion aunque el
   /// tipo no se haya cambiado.
@@ -1821,6 +1834,7 @@ class _EncuestaDetallePageState extends State<_EncuestaDetallePage> {
   /// Abre el selector de personal que puede votar (dialogo compartido con
   /// el formulario de alta de encuesta).
   Future<void> _abrirSelectorVotantes() async {
+    if (_configuracionSoloLectura) return;
     final resultado = await mostrarSelectorVotantes(
       context: context,
       service: widget.service,
@@ -2107,6 +2121,7 @@ class _EncuestaDetallePageState extends State<_EncuestaDetallePage> {
   }
 
   Future<void> _guardarPregunta({EncuestaPregunta? pregunta}) async {
+    if (_configuracionSoloLectura) return;
     final nombreCtrl = TextEditingController(text: pregunta?.nombre ?? '');
     final descCtrl = TextEditingController(text: pregunta?.descripcion ?? '');
     final etiqueta = _esPostulacion ? 'cargo' : 'pregunta';
@@ -2196,6 +2211,7 @@ class _EncuestaDetallePageState extends State<_EncuestaDetallePage> {
   }
 
   Future<void> _eliminarPregunta(EncuestaPregunta pregunta) async {
+    if (_configuracionSoloLectura) return;
     final etiqueta = _esPostulacion ? 'cargo' : 'pregunta';
     final ok = await showDialog<bool>(
       context: context,
@@ -2235,6 +2251,7 @@ class _EncuestaDetallePageState extends State<_EncuestaDetallePage> {
     EncuestaPregunta pregunta, {
     EncuestaOpcion? opcion,
   }) async {
+    if (_configuracionSoloLectura) return;
     final nombreCtrl = TextEditingController(text: opcion?.nombre ?? '');
     final areaCtrl = TextEditingController(text: opcion?.area ?? '');
     final propCtrl = TextEditingController(text: opcion?.propuesta ?? '');
@@ -2467,6 +2484,7 @@ class _EncuestaDetallePageState extends State<_EncuestaDetallePage> {
   }
 
   Future<void> _eliminarOpcion(EncuestaOpcion opcion) async {
+    if (_configuracionSoloLectura) return;
     try {
       await widget.service.eliminarOpcion(token: widget.token, id: opcion.id);
       await _cargar();
@@ -2560,7 +2578,7 @@ class _EncuestaDetallePageState extends State<_EncuestaDetallePage> {
                         runSpacing: 8,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          if (!_esPostulacion)
+                          if (!_esPostulacion && !_configuracionSoloLectura)
                             OutlinedButton.icon(
                               onPressed: _cargandoVotantes
                                   ? null
@@ -2588,7 +2606,7 @@ class _EncuestaDetallePageState extends State<_EncuestaDetallePage> {
                                     : LuvegiColors.error,
                               ),
                             ),
-                          if (!_esPostulacion)
+                          if (!_esPostulacion && !_configuracionSoloLectura)
                             ElevatedButton.icon(
                               onPressed: () => _guardarPregunta(),
                               icon: const Icon(Icons.add),
@@ -2608,7 +2626,9 @@ class _EncuestaDetallePageState extends State<_EncuestaDetallePage> {
                   ] else ...[
                     if (_preguntas.isEmpty)
                       Text(
-                        'Aún no hay preguntas. Agrega la primera para cargar opciones.',
+                        _configuracionSoloLectura
+                            ? 'No hay preguntas configuradas.'
+                            : 'Aún no hay preguntas. Agrega la primera para cargar opciones.',
                         style: LuvegiText.bodySecondary,
                       ),
                     ..._preguntas.map(_buildPregunta),
@@ -2785,21 +2805,23 @@ class _EncuestaDetallePageState extends State<_EncuestaDetallePage> {
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: _esPostulacion ? 'Editar cargo' : 'Editar pregunta',
-                onPressed: () => _guardarPregunta(pregunta: pregunta),
-                icon: const Icon(Icons.edit_outlined),
-              ),
-              IconButton(
-                tooltip: _esPostulacion
-                    ? 'Eliminar cargo'
-                    : 'Eliminar pregunta',
-                onPressed: () => _eliminarPregunta(pregunta),
-                icon: const Icon(
-                  Icons.delete_outline,
-                  color: LuvegiColors.error,
+              if (!_configuracionSoloLectura) ...[
+                IconButton(
+                  tooltip: _esPostulacion ? 'Editar cargo' : 'Editar pregunta',
+                  onPressed: () => _guardarPregunta(pregunta: pregunta),
+                  icon: const Icon(Icons.edit_outlined),
                 ),
-              ),
+                IconButton(
+                  tooltip: _esPostulacion
+                      ? 'Eliminar cargo'
+                      : 'Eliminar pregunta',
+                  onPressed: () => _eliminarPregunta(pregunta),
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    color: LuvegiColors.error,
+                  ),
+                ),
+              ],
             ],
           ),
           const Divider(height: LuvegiSpacing.lg),
@@ -2869,33 +2891,38 @@ class _EncuestaDetallePageState extends State<_EncuestaDetallePage> {
                         ),
                     ],
                   ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'Editar opción',
-                        onPressed: () => _guardarOpcion(pregunta, opcion: c),
-                        icon: const Icon(Icons.edit_outlined),
-                      ),
-                      IconButton(
-                        tooltip: 'Eliminar opción',
-                        onPressed: () => _eliminarOpcion(c),
-                        icon: const Icon(
-                          Icons.delete_outline,
-                          color: LuvegiColors.error,
+                  trailing: _configuracionSoloLectura
+                      ? null
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Editar opción',
+                              onPressed: () =>
+                                  _guardarOpcion(pregunta, opcion: c),
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                            IconButton(
+                              tooltip: 'Eliminar opción',
+                              onPressed: () => _eliminarOpcion(c),
+                              icon: const Icon(
+                                Icons.delete_outline,
+                                color: LuvegiColors.error,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
                 ),
               ),
             ),
-          const SizedBox(height: LuvegiSpacing.sm),
-          OutlinedButton.icon(
-            onPressed: () => _guardarOpcion(pregunta),
-            icon: const Icon(Icons.add_circle_outline, size: 18),
-            label: const Text('Agregar opción'),
-          ),
+          if (!_configuracionSoloLectura) ...[
+            const SizedBox(height: LuvegiSpacing.sm),
+            OutlinedButton.icon(
+              onPressed: () => _guardarOpcion(pregunta),
+              icon: const Icon(Icons.add_circle_outline, size: 18),
+              label: const Text('Agregar opción'),
+            ),
+          ],
         ],
       ),
     );

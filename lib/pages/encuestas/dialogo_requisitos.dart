@@ -13,6 +13,7 @@ Future<void> mostrarDialogoRequisitos({
   required EncuestaService service,
   required String token,
   required int encuestaId,
+  bool soloLectura = false,
 }) async {
   List<RequisitoPostulacion> requisitos = [];
   String? errorCarga;
@@ -92,10 +93,13 @@ Future<void> mostrarDialogoRequisitos({
                       borderRadius: BorderRadius.circular(LuvegiRadius.sm),
                     ),
                     child: Text(
-                      'El personal vera estos requisitos al postularse y debera '
-                      'marcar todos para que su postulacion se guarde. Si la '
-                      'encuesta no tiene ninguno, puede postularse cualquiera '
-                      'con permiso de votar.',
+                      soloLectura
+                          ? 'La postulación está publicada. Estos requisitos '
+                                'se muestran solo para consulta.'
+                          : 'El personal vera estos requisitos al postularse y '
+                                'debera marcar todos para que su postulacion se '
+                                'guarde. Si la encuesta no tiene ninguno, puede '
+                                'postularse cualquiera con permiso de votar.',
                       style: LuvegiText.caption,
                     ),
                   ),
@@ -153,71 +157,74 @@ Future<void> mostrarDialogoRequisitos({
                                   ],
                                 ),
                               ),
-                              IconButton(
-                                onPressed: () async {
-                                  try {
-                                    await service.eliminarRequisito(
-                                      token: token,
-                                      id: r.id,
-                                    );
-                                    final nuevos = await service
-                                        .listarRequisitos(
-                                          token: token,
-                                          encuestaId: encuestaId,
-                                        );
-                                    setDialogState(() => requisitos = nuevos);
-                                  } catch (e) {
-                                    if (!ctx.mounted) return;
-                                    ScaffoldMessenger.of(ctx).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          MensajeError.desdeExcepcion(e),
+                              if (!soloLectura)
+                                IconButton(
+                                  onPressed: () async {
+                                    try {
+                                      await service.eliminarRequisito(
+                                        token: token,
+                                        id: r.id,
+                                      );
+                                      final nuevos = await service
+                                          .listarRequisitos(
+                                            token: token,
+                                            encuestaId: encuestaId,
+                                          );
+                                      setDialogState(() => requisitos = nuevos);
+                                    } catch (e) {
+                                      if (!ctx.mounted) return;
+                                      ScaffoldMessenger.of(ctx).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            MensajeError.desdeExcepcion(e),
+                                          ),
+                                          backgroundColor: LuvegiColors.error,
                                         ),
-                                        backgroundColor: LuvegiColors.error,
-                                      ),
-                                    );
-                                  }
-                                },
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  size: 18,
-                                  color: LuvegiColors.error,
+                                      );
+                                    }
+                                  },
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                    color: LuvegiColors.error,
+                                  ),
+                                  tooltip: 'Quitar requisito',
                                 ),
-                                tooltip: 'Quitar requisito',
-                              ),
                             ],
                           ),
                         );
                       },
                     ),
-                  const SizedBox(height: 8),
-                  _FormularioAgregar(
-                    onAgregar: (tipo, valor, descripcion, obligatorio) async {
-                      try {
-                        await service.guardarRequisito(
-                          token: token,
-                          encuestaId: encuestaId,
-                          tipo: tipo,
-                          valor: valor,
-                          descripcion: descripcion,
-                          obligatorio: obligatorio,
-                        );
-                        final nuevos = await service.listarRequisitos(
-                          token: token,
-                          encuestaId: encuestaId,
-                        );
-                        setDialogState(() => requisitos = nuevos);
-                      } catch (e) {
-                        if (!ctx.mounted) return;
-                        ScaffoldMessenger.of(ctx).showSnackBar(
-                          SnackBar(
-                            content: Text(MensajeError.desdeExcepcion(e)),
-                            backgroundColor: LuvegiColors.error,
-                          ),
-                        );
-                      }
-                    },
-                  ),
+                  if (!soloLectura) ...[
+                    const SizedBox(height: 8),
+                    _FormularioAgregar(
+                      onAgregar: (tipo, valor, descripcion, obligatorio) async {
+                        try {
+                          await service.guardarRequisito(
+                            token: token,
+                            encuestaId: encuestaId,
+                            tipo: tipo,
+                            valor: valor,
+                            descripcion: descripcion,
+                            obligatorio: obligatorio,
+                          );
+                          final nuevos = await service.listarRequisitos(
+                            token: token,
+                            encuestaId: encuestaId,
+                          );
+                          setDialogState(() => requisitos = nuevos);
+                        } catch (e) {
+                          if (!ctx.mounted) return;
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            SnackBar(
+                              content: Text(MensajeError.desdeExcepcion(e)),
+                              backgroundColor: LuvegiColors.error,
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),
