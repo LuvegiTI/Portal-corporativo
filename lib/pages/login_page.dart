@@ -135,9 +135,10 @@ class _LoginPageState extends State<LoginPage> {
           ),
         ),
         child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Container(
@@ -171,7 +172,7 @@ class _LoginPageState extends State<LoginPage> {
                     fontWeight: FontWeight.w300,
                   ),
                 ),
-                const SizedBox(height: 40),
+                const SizedBox(height: 32),
                 Container(
                   constraints: const BoxConstraints(maxWidth: 420),
                   padding: const EdgeInsets.all(35),
