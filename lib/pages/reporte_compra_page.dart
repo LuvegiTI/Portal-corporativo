@@ -8,6 +8,7 @@ import 'package:file_saver/file_saver.dart';
 import '../design_system/luvegi_button.dart';
 import '../design_system/luvegi_card.dart';
 import '../design_system/luvegi_loading.dart';
+import '../design_system/luvegi_report_viewport.dart';
 import '../models/reporte_compra.dart';
 import '../services/reporte_compra_service.dart';
 import '../theme/luvegi_colors.dart';
@@ -104,7 +105,7 @@ class _ReporteOrdenCompraPageState extends State<ReporteOrdenCompraPage>
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        error = e.toString().replaceFirst('Exception: ', '');
+        error = MensajeError.desdeExcepcion(e);
         filas = [];
         totalPages = 0;
         totalRegistros = 0;
@@ -133,6 +134,15 @@ class _ReporteOrdenCompraPageState extends State<ReporteOrdenCompraPage>
     }
 
     setState(() => exportando = true);
+    iniciarProgreso(
+      titulo: 'Generando Excel',
+      pasos: const [
+        'Preparando la exportación',
+        'Reuniendo los datos de las órdenes',
+        'Creando el archivo Excel',
+        'Guardando el archivo',
+      ],
+    );
     try {
       List<ReporteOrdenCompra> todasLasFilas = [];
       int pagina = 1;
@@ -153,10 +163,11 @@ class _ReporteOrdenCompraPageState extends State<ReporteOrdenCompraPage>
       }
 
       if (todasLasFilas.isEmpty) {
-        if (mounted)
+        if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('No hay registros para exportar.')),
           );
+        }
         return;
       }
 
@@ -214,11 +225,13 @@ class _ReporteOrdenCompraPageState extends State<ReporteOrdenCompraPage>
         }
       }
     } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(MensajeError.desdeExcepcion(e))));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(MensajeError.desdeExcepcion(e))),
+        );
+      }
     } finally {
+      detenerProgreso();
       if (mounted) setState(() => exportando = false);
     }
   }
@@ -505,7 +518,7 @@ class _ReporteOrdenCompraPageState extends State<ReporteOrdenCompraPage>
   }
 
   Widget _resultados(bool compacto) {
-    if (cargando) return buildProgreso();
+    if (cargando || exportando) return buildProgreso();
     if (filas.isEmpty) {
       return Center(
         child: LuvegiCard(
@@ -958,7 +971,8 @@ class _ReporteOrdenCompraPageState extends State<ReporteOrdenCompraPage>
                   ],
                 ),
               )
-            : Padding(
+            : LuvegiReportViewport(
+                child: Padding(
                 padding: const EdgeInsets.all(LuvegiSpacing.lg),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -972,6 +986,7 @@ class _ReporteOrdenCompraPageState extends State<ReporteOrdenCompraPage>
                   ],
                 ),
               ),
+            ),
       ),
     );
   }

@@ -20,7 +20,31 @@ class _LoginPageState extends State<LoginPage> {
 
   bool _loading = false;
   bool _isPasswordVisible = false;
+  bool _recordar = true;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarCredencialesCache();
+  }
+
+  Future<void> _cargarCredencialesCache() async {
+    final creds = await _auth.getCredencialesCache();
+    if (creds == null || !mounted) return;
+    setState(() {
+      _userCtrl.text = creds['usuario'] ?? '';
+      _passCtrl.text = creds['password'] ?? '';
+      _recordar = true;
+    });
+  }
+
+  @override
+  void dispose() {
+    _userCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
 
   static const Color primaryBlue = Color(0xFF003366);
   static const Color accentBlue = Color(0xFF00509E);
@@ -82,6 +106,15 @@ class _LoginPageState extends State<LoginPage> {
         usuarioId: idStr,
       );
 
+      if (_recordar) {
+        await _auth.guardarCredencialesCache(
+          usuario: _userCtrl.text.trim().toLowerCase(),
+          password: _passCtrl.text.trim(),
+        );
+      } else {
+        await _auth.borrarCredencialesCache();
+      }
+
       // Un solo watcher de sesión (ApiClient). Antes había dos polling
       // duplicados: este y otro en HomePage.
       ApiClient().startSessionCheck();
@@ -135,9 +168,16 @@ class _LoginPageState extends State<LoginPage> {
           ),
         ),
         child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-            child: Column(
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(
+              context,
+            ).copyWith(scrollbars: false),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 24,
+                vertical: 12,
+              ),
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -217,6 +257,34 @@ class _LoginPageState extends State<LoginPage> {
                           () => _isPasswordVisible = !_isPasswordVisible,
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: Checkbox(
+                              value: _recordar,
+                              activeColor: primaryBlue,
+                              onChanged: (v) =>
+                                  setState(() => _recordar = v ?? false),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          GestureDetector(
+                            onTap: () =>
+                                setState(() => _recordar = !_recordar),
+                            child: const Text(
+                              'Recordar usuario y contraseña',
+                              style: TextStyle(
+                                color: primaryBlue,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                       if (_error != null) ...[
                         const SizedBox(height: 15),
                         _buildErrorWidget(),
@@ -289,6 +357,7 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ],
             ),
+          ),
           ),
         ),
       ),

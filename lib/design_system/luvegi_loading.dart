@@ -11,12 +11,14 @@ class LuvegiProgresoReporte extends StatelessWidget {
   final double valor;
   final int paso;
   final List<String> pasos;
+  final String titulo;
 
   const LuvegiProgresoReporte({
     super.key,
     required this.valor,
     required this.paso,
     required this.pasos,
+    this.titulo = 'Generando reporte',
   });
 
   @override
@@ -44,7 +46,7 @@ class LuvegiProgresoReporte extends StatelessWidget {
             ),
             const SizedBox(height: LuvegiSpacing.md),
             Text(
-              'Generando reporte',
+              titulo,
               style: LuvegiText.title.copyWith(fontSize: 16),
               textAlign: TextAlign.center,
             ),
@@ -77,8 +79,10 @@ mixin LuvegiProgresoMixin<T extends StatefulWidget> on State<T> {
   Timer? _progresoTimer;
   int _pasoProgreso = 0;
   double _valorProgreso = 0;
+  String _tituloProgreso = 'Generando reporte';
+  List<String> _pasosProgreso = _pasosProgresoDefault;
 
-  static const List<String> _pasosProgreso = [
+  static const List<String> _pasosProgresoDefault = [
     'Conectando con Odoo',
     'Analizando requisitos',
     'Analizando datos calculados',
@@ -89,9 +93,16 @@ mixin LuvegiProgresoMixin<T extends StatefulWidget> on State<T> {
     'Mostrando resultados',
   ];
 
-  void iniciarProgreso() {
+  void iniciarProgreso({
+    String titulo = 'Generando reporte',
+    List<String>? pasos,
+  }) {
     cancelarProgresoTimer();
     setState(() {
+      _tituloProgreso = titulo;
+      _pasosProgreso = (pasos != null && pasos.isNotEmpty)
+          ? pasos
+          : _pasosProgresoDefault;
       _pasoProgreso = 0;
       _valorProgreso = 0;
     });
@@ -122,6 +133,7 @@ mixin LuvegiProgresoMixin<T extends StatefulWidget> on State<T> {
       valor: _valorProgreso,
       paso: _pasoProgreso,
       pasos: _pasosProgreso,
+      titulo: _tituloProgreso,
     );
   }
 }

@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../design_system/luvegi_button.dart';
 import '../design_system/luvegi_card.dart';
 import '../design_system/luvegi_loading.dart';
+import '../design_system/luvegi_report_viewport.dart';
 import '../models/item_reporte_consolidado.dart';
 import '../pages/api_client.dart';
 import '../services/reporte_consolidado_service.dart';
@@ -149,6 +150,15 @@ class _ReporteConsolidadoPageState extends State<ReporteConsolidadoPage>
     if (exportando) return;
     if (_busquedaController.text.trim().isEmpty) return;
     setState(() => exportando = true);
+    iniciarProgreso(
+      titulo: 'Generando Excel',
+      pasos: const [
+        'Preparando la exportación',
+        'Reuniendo los datos del consolidado',
+        'Creando el archivo Excel',
+        'Guardando el archivo',
+      ],
+    );
     try {
       final query = _busquedaController.text.trim();
       final res = await _service.consultarConsolidado(
@@ -262,6 +272,7 @@ class _ReporteConsolidadoPageState extends State<ReporteConsolidadoPage>
         ).showSnackBar(SnackBar(content: Text(MensajeError.desdeExcepcion(e))));
       }
     } finally {
+      detenerProgreso();
       if (mounted) setState(() => exportando = false);
     }
   }
@@ -645,7 +656,9 @@ class _ReporteConsolidadoPageState extends State<ReporteConsolidadoPage>
         return Scaffold(
           backgroundColor: LuvegiColors.background,
           body: SafeArea(
-            child: Padding(
+            child: LuvegiReportViewport(
+              enabled: !esMovil,
+              child: Padding(
               padding: EdgeInsets.all(
                 esMovil ? LuvegiSpacing.md : LuvegiSpacing.lg,
               ),
@@ -893,7 +906,7 @@ class _ReporteConsolidadoPageState extends State<ReporteConsolidadoPage>
                   const SizedBox(height: LuvegiSpacing.md),
 
                   Expanded(
-                    child: cargando
+                    child: cargando || exportando
                         ? buildProgreso()
                         : filas.isEmpty
                         ? Center(
@@ -1190,6 +1203,7 @@ class _ReporteConsolidadoPageState extends State<ReporteConsolidadoPage>
                   ],
                 ],
               ),
+            ),
             ),
           ),
         );

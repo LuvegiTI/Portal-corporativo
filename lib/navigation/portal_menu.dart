@@ -140,7 +140,7 @@ List<PortalAccess> buildPortalAccesses({required PermisoFn tiene}) {
   }
   if (tiene('REPORTE_GRUPOS_ELECTROGENOS')) {
     accesos.add(
-      const PortalAccess('Grupos Electrógenos', 'Reportes', Icons.bolt_rounded),
+      const PortalAccess('Lista de Precios', 'Reportes', Icons.bolt_rounded),
     );
   }
 

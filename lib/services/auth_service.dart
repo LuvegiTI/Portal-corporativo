@@ -1,11 +1,26 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dio/dio.dart';
 import '../pages/api_client.dart';
+import 'auditoria_service.dart';
 
 class AuthService {
   final Dio _dio = ApiClient().dio;
   Timer? _pollingTimer;
+
+  static const String _cacheUsuarioKey = 'cache_usuario';
+  static const String _cachePasswordKey = 'cache_password';
+  static const List<String> _clavesSesion = [
+    'isLogged',
+    'token',
+    'rol',
+    'nombre',
+    'correo',
+    'usuarioId',
+    'permisos',
+    'sesionVersion',
+  ];
 
   // ---------------- LOGIN ----------------
   Future<Map<String, dynamic>> login({
@@ -116,11 +131,17 @@ class AuthService {
     // Sin version guardada = sesion creada por un build anterior a este
     // control. Se descarta para no arrastrar tokens viejos sin validar.
     if (guardada == null || guardada != kVersionSesion) {
-      await prefs.clear();
+      await _limpiarSesion(prefs);
       return false;
     }
 
     return true;
+  }
+
+  Future<void> _limpiarSesion(SharedPreferences prefs) async {
+    for (final clave in _clavesSesion) {
+      await prefs.remove(clave);
+    }
   }
 
   Future<Map<String, dynamic>?> getSession() async {
@@ -148,7 +169,48 @@ class AuthService {
   Future<void> logout() async {
     _pollingTimer?.cancel();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
+    final token = prefs.getString('token');
+    await _limpiarSesion(prefs);
+    if (token != null && token.isNotEmpty) {
+      try {
+        await AuditoriaService().marcarOffline(token);
+      } catch (_) {}
+    }
+  }
+
+  Future<Map<String, String>?> getCredencialesCache() async {
+    final prefs = await SharedPreferences.getInstance();
+    final usuario = prefs.getString(_cacheUsuarioKey);
+    final password = prefs.getString(_cachePasswordKey);
+
+    if (usuario == null || password == null) return null;
+
+    try {
+      return {
+        'usuario': utf8.decode(base64.decode(usuario)),
+        'password': utf8.decode(base64.decode(password)),
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> guardarCredencialesCache({
+    required String usuario,
+    required String password,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_cacheUsuarioKey, base64.encode(utf8.encode(usuario)));
+    await prefs.setString(
+      _cachePasswordKey,
+      base64.encode(utf8.encode(password)),
+    );
+  }
+
+  Future<void> borrarCredencialesCache() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_cacheUsuarioKey);
+    await prefs.remove(_cachePasswordKey);
   }
 
   Future<void> refrescarMisPermisos() async {

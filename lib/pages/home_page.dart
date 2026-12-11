@@ -255,7 +255,7 @@ class _HomePageState extends State<HomePage> {
         return tieneCodigo('VER_ESTADISTICAS_TARJETA');
       case 'Cuentas por Cobrar Vencidas':
         return tieneCodigo('REPORTE_CXC');
-      case 'Grupos Electrógenos':
+      case 'Lista de Precios':
         return tieneCodigo('REPORTE_GRUPOS_ELECTROGENOS');
       case 'Mis Órdenes de Trabajo':
         return tieneCodigo('MIS_OT');
@@ -494,7 +494,7 @@ class _HomePageState extends State<HomePage> {
           permisos: _permisosDinamicos,
           rol: _rolDinamico,
         );
-      case 'Grupos Electrógenos':
+      case 'Lista de Precios':
         return ReporteGruposElectrogenosPage(
           token: _token,
           permisos: _permisosDinamicos,
@@ -982,7 +982,7 @@ class _HomePageState extends State<HomePage> {
       'Reporte de Órdenes de Compra',
       'Estadísticas Tarjetas',
       'Cuentas por Cobrar Vencidas',
-      'Grupos Electrógenos',
+      'Lista de Precios',
     ].contains(_activeTab);
 
     final bool herramientasActivo = [
@@ -1222,8 +1222,8 @@ class _HomePageState extends State<HomePage> {
                         if (canReporteGruposElectrogenos)
                           drawerTile(
                             icon: Icons.bolt_rounded,
-                            title: 'Grupos Electrógenos',
-                            tab: 'Grupos Electrógenos',
+                            title: 'Lista de Precios',
+                            tab: 'Lista de Precios',
                           ),
                       ],
                     ),
@@ -1338,7 +1338,7 @@ class _HomePageState extends State<HomePage> {
                         drawerTile(
                           icon: Icons.list_alt_outlined,
                           title: 'Administrar Procesos',
-                          tab: 'Administrar Procesos',
+                          tab: 'Administrar Encuestas',
                         ),
                     ],
                   ),

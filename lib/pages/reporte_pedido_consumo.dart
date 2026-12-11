@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../design_system/luvegi_button.dart';
 import '../design_system/luvegi_card.dart';
 import '../design_system/luvegi_loading.dart';
+import '../design_system/luvegi_report_viewport.dart';
 import '../services/reporte_pedido_service.dart';
 import '../theme/luvegi_colors.dart';
 import '../theme/luvegi_radius.dart';
@@ -168,6 +169,15 @@ class _ReporteConsumoPageState extends State<ReporteConsumoPage>
   Future<void> _exportarAExcel() async {
     if (_busquedaController.text.trim().isEmpty) return;
     setState(() => exportando = true);
+    iniciarProgreso(
+      titulo: 'Generando Excel',
+      pasos: const [
+        'Preparando la exportación',
+        'Reuniendo el consumo del pedido',
+        'Creando el archivo Excel',
+        'Guardando el archivo',
+      ],
+    );
     try {
       final query = _busquedaController.text.trim();
       List<ItemReporteConsumo> todasLasFilas = [];
@@ -189,10 +199,11 @@ class _ReporteConsumoPageState extends State<ReporteConsumoPage>
       }
 
       if (todasLasFilas.isEmpty) {
-        if (mounted)
+        if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('No hay registros para exportar.')),
           );
+        }
         return;
       }
 
@@ -252,11 +263,13 @@ class _ReporteConsumoPageState extends State<ReporteConsumoPage>
         );
       }
     } catch (e) {
-      if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(MensajeError.desdeExcepcion(e))));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(MensajeError.desdeExcepcion(e))),
+        );
+      }
     } finally {
+      detenerProgreso();
       if (mounted) setState(() => exportando = false);
     }
   }
@@ -513,7 +526,9 @@ class _ReporteConsumoPageState extends State<ReporteConsumoPage>
         return Scaffold(
           backgroundColor: LuvegiColors.background,
           body: SafeArea(
-            child: Padding(
+            child: LuvegiReportViewport(
+              enabled: !esMovil,
+              child: Padding(
               padding: EdgeInsets.all(
                 esMovil ? LuvegiSpacing.md : LuvegiSpacing.lg,
               ),
@@ -826,7 +841,7 @@ class _ReporteConsumoPageState extends State<ReporteConsumoPage>
                   ],
                   const SizedBox(height: LuvegiSpacing.md),
                   Expanded(
-                    child: cargando
+                    child: cargando || exportando
                         ? buildProgreso()
                         : filas.isEmpty
                         ? Center(
@@ -1096,6 +1111,7 @@ class _ReporteConsumoPageState extends State<ReporteConsumoPage>
                   ],
                 ],
               ),
+            ),
             ),
           ),
         );

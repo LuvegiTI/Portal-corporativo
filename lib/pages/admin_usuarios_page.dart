@@ -24,6 +24,7 @@ class AdminUsuariosPage extends StatefulWidget {
 class _AdminUsuariosPageState extends State<AdminUsuariosPage> {
   bool _cargando = true;
   bool _sincronizandoCesados = false;
+  bool _cargandoFaltantes = false;
   bool _buscandoDni = false;
   Map<String, dynamic>? _dniEncontrado;
   Timer? _debounceDni;
@@ -166,6 +167,114 @@ class _AdminUsuariosPageState extends State<AdminUsuariosPage> {
   /// Sincroniza con Odoo los usuarios que tienen la etiqueta "Cesado" y da
   /// de baja en el portal a los que corresponden. Primero muestra una vista
   /// previa: nada se da de baja hasta que se confirma.
+  Future<void> _verEmpleadosFaltantes() async {
+    setState(() => _cargandoFaltantes = true);
+    List<dynamic> faltan = [];
+    int totalFaltan = 0;
+    try {
+      final url = Uri.parse('$_baseUrl/admin_usuarios.php?action=empleados_no_registrados');
+      final response = await http.get(
+        url,
+        headers: {
+          'Authorization': 'Bearer ${widget.token}',
+          'Content-Type': 'application/json',
+        },
+      );
+      final body = json.decode(response.body);
+      if (!mounted) return;
+      if (response.statusCode != 200 || body['ok'] != true) {
+        final mensaje =
+            body['mensaje']?.toString() ??
+            MensajeError.desdeCodigo(body['error']?.toString());
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(mensaje), backgroundColor: LuvegiColors.error),
+        );
+        return;
+      }
+      faltan = (body['faltan'] as List?) ?? const [];
+      totalFaltan = (body['total_faltan'] as num?)?.toInt() ?? faltan.length;
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(MensajeError.desdeExcepcion(e)),
+          backgroundColor: LuvegiColors.error,
+        ),
+      );
+      return;
+    } finally {
+      if (mounted) setState(() => _cargandoFaltantes = false);
+    }
+
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Empleados en Odoo sin usuario en el portal'),
+        content: SizedBox(
+          width: (MediaQuery.sizeOf(ctx).width - 80).clamp(280.0, 560.0),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Total faltantes: $totalFaltan',
+                  style: LuvegiText.body.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Estos empleados existen en Odoo (no marcados como cesados) y no tienen un usuario activo que coincida en el portal (por DNI/nombre).',
+                  style: LuvegiText.caption,
+                ),
+                const SizedBox(height: 12),
+                if (faltan.isEmpty)
+                  Text('No hay faltantes. Todos los empleados de Odoo tienen usuario en el portal.', style: LuvegiText.bodySecondary)
+                else
+                  ...faltan.map((x) {
+                    final nombre = (x['nombre'] ?? '').toString();
+                    final dni = (x['dni'] ?? '').toString();
+                    final area = (x['area'] ?? '').toString();
+                    final puesto = (x['puesto'] ?? '').toString();
+                    final linea = [
+                      if (dni.isNotEmpty) 'DNI $dni',
+                      if (area.isNotEmpty) area,
+                      if (puesto.isNotEmpty) puesto,
+                    ].join(' · ');
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.person_search_outlined, size: 18, color: LuvegiColors.secondary),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(nombre, style: LuvegiText.body.copyWith(fontWeight: FontWeight.w700)),
+                                if (linea.isNotEmpty) Text(linea, style: LuvegiText.caption),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _sincronizarCesados() async {
     setState(() => _sincronizandoCesados = true);
     Map<String, dynamic>? vista;
@@ -1514,6 +1623,21 @@ class _AdminUsuariosPageState extends State<AdminUsuariosPage> {
                             ? 'Validando...'
                             : 'Cesados (Odoo)',
                       ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: LuvegiColors.secondary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: _cargandoFaltantes ? null : _verEmpleadosFaltantes,
+                      icon: _cargandoFaltantes
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.cloud_sync_outlined, size: 18),
+                      label: Text(_cargandoFaltantes ? 'Revisando...' : 'Faltantes en Portal (Odoo)'),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: LuvegiColors.secondary,
                       ),

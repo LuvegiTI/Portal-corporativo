@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:data_table_2/data_table_2.dart';
 import 'package:excel/excel.dart' as excel_lib;
 import 'package:file_saver/file_saver.dart';
+import 'package:intl/intl.dart';
 
 import '../design_system/luvegi_button.dart';
 import '../design_system/luvegi_card.dart';
 import '../design_system/luvegi_loading.dart';
+import '../design_system/luvegi_report_viewport.dart';
 import '../design_system/luvegi_text_field.dart';
 import '../models/reporte_grupo_electrogeno.dart';
 import '../services/reporte_grupos_electrogenos_service.dart';
@@ -42,6 +44,7 @@ class _ReporteGruposElectrogenosPageState
   final _categoriaCtrl = TextEditingController(text: '01-GRUPOS ELECTROGEN');
   final _productoCtrl = TextEditingController();
   final ValueNotifier<String> _filtroProducto = ValueNotifier<String>('');
+  final DateFormat _formatoFecha = DateFormat('dd/MM/yyyy HH:mm');
   static const int _tamanoPagina = 50;
 
   bool cargando = false;
@@ -50,6 +53,7 @@ class _ReporteGruposElectrogenosPageState
   String? error;
   List<ReporteGrupoElectrogeno> filas = [];
   String categoriaConsultada = '';
+  OverlayEntry? _overlayFechas;
 
   bool get _esAdmin {
     final r = (widget.rol ?? '').trim().toUpperCase();
@@ -89,6 +93,7 @@ class _ReporteGruposElectrogenosPageState
   @override
   void dispose() {
     cancelarProgresoTimer();
+    _cerrarFechas();
     _categoriaCtrl.dispose();
     _productoCtrl.dispose();
     _filtroProducto.dispose();
@@ -120,7 +125,7 @@ class _ReporteGruposElectrogenosPageState
 
       if (!mounted) return;
       setState(() {
-        filas = res.data;
+        filas = res.data.where((r) => r.precioFijo > 0).toList();
         categoriaConsultada = res.categoria;
         _pagina = 0;
       });
@@ -156,9 +161,18 @@ class _ReporteGruposElectrogenosPageState
     }
 
     setState(() => exportando = true);
+    iniciarProgreso(
+      titulo: 'Generando Excel',
+      pasos: const [
+        'Preparando la exportación',
+        'Reuniendo los productos',
+        'Creando el archivo Excel',
+        'Guardando el archivo',
+      ],
+    );
     try {
       final excel = excel_lib.Excel.createExcel();
-      final sheet = excel['Grupos Electrogenos'];
+      final sheet = excel['Lista de Precios'];
       excel.delete('Sheet1');
 
       sheet.appendRow([
@@ -168,8 +182,9 @@ class _ReporteGruposElectrogenosPageState
         excel_lib.TextCellValue('Entrante'),
         excel_lib.TextCellValue('Saliente'),
         excel_lib.TextCellValue('Cantidad Disponible'),
-        excel_lib.TextCellValue('Lista de Precios'),
         excel_lib.TextCellValue('Precio Fijo'),
+        excel_lib.TextCellValue('Fecha Programada'),
+        excel_lib.TextCellValue('Lista de Precios'),
       ]);
 
       for (final r in _filasFiltradas) {
@@ -180,12 +195,13 @@ class _ReporteGruposElectrogenosPageState
           excel_lib.TextCellValue(r.entrante.toString()),
           excel_lib.TextCellValue(r.saliente.toString()),
           excel_lib.TextCellValue(r.disponible.toString()),
-          excel_lib.TextCellValue(r.listaPrecios),
           excel_lib.TextCellValue(r.precioFijo.toString()),
+          excel_lib.TextCellValue(_fechasTexto(r)),
+          excel_lib.TextCellValue(r.listaPrecios),
         ]);
       }
 
-      const nombreArchivo = 'Reporte_Grupos_Electrogenos.xlsx';
+      const nombreArchivo = 'Lista_de_Precios.xlsx';
       if (kIsWeb) {
         excel.save(fileName: nombreArchivo);
       } else {
@@ -206,11 +222,30 @@ class _ReporteGruposElectrogenosPageState
         ).showSnackBar(SnackBar(content: Text(MensajeError.desdeExcepcion(e))));
       }
     } finally {
+      detenerProgreso();
       if (mounted) setState(() => exportando = false);
     }
   }
 
   String _numero(double valor) => valor.toStringAsFixed(2);
+
+  String _cantidad(double valor) {
+    if (valor == valor.roundToDouble()) return valor.toInt().toString();
+    return valor.toStringAsFixed(2);
+  }
+
+  String _fechaProgramada(DateTime? fecha) =>
+      fecha == null ? '—' : _formatoFecha.format(fecha);
+
+  String _fechasTexto(ReporteGrupoElectrogeno r) {
+    if (r.fechasProgramadas.isEmpty) return _fechaProgramada(r.fechaProgramada);
+    return r.fechasProgramadas.map((f) {
+      final oc = f.oc.isEmpty
+          ? (f.referencia.isEmpty ? 'Sin OC' : f.referencia)
+          : f.oc;
+      return '$oc: ${_fechaProgramada(f.fecha)} (${_cantidad(f.cantidad)} uds)';
+    }).join('\n');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -274,7 +309,8 @@ class _ReporteGruposElectrogenosPageState
                   ],
                 ),
               )
-            : Padding(
+            : LuvegiReportViewport(
+                child: Padding(
                 padding: const EdgeInsets.all(LuvegiSpacing.lg),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -293,6 +329,7 @@ class _ReporteGruposElectrogenosPageState
                   ],
                 ),
               ),
+            ),
       ),
     );
   }
@@ -319,7 +356,7 @@ class _ReporteGruposElectrogenosPageState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Grupos Electrógenos',
+                'Lista de Precios',
                 style: LuvegiText.title.copyWith(fontSize: esMovil ? 17 : 20),
               ),
               const SizedBox(height: LuvegiSpacing.xs),
@@ -447,7 +484,7 @@ class _ReporteGruposElectrogenosPageState
   }
 
   Widget _resultados(bool compacto) {
-    if (cargando) return buildProgreso();
+    if (cargando || exportando) return buildProgreso();
     if (filas.isEmpty) {
       return Center(
         child: LuvegiCard(
@@ -463,7 +500,9 @@ class _ReporteGruposElectrogenosPageState
               ),
               const SizedBox(height: LuvegiSpacing.md),
               Text(
-                'Ingresa una categoría y presiona Buscar.',
+                categoriaConsultada.isEmpty
+                    ? 'Ingresa una categoría y presiona Buscar.'
+                    : 'No se encontraron productos con precio en esta categoría.',
                 textAlign: TextAlign.center,
                 style: LuvegiText.bodySecondary,
               ),
@@ -550,7 +589,7 @@ class _ReporteGruposElectrogenosPageState
         trackVisibility: WidgetStateProperty.all(true),
       ),
       child: DataTable2(
-        minWidth: 1500,
+        minWidth: 1700,
         fixedTopRows: 1,
         headingRowHeight: 48,
         dataRowHeight: 52,
@@ -570,8 +609,9 @@ class _ReporteGruposElectrogenosPageState
           _columna('Entrante', width: 100),
           _columna('Saliente', width: 100),
           _columna('Disponible', width: 120),
+          _columna('Precio Fijo', width: 90),
+          _columna('Fecha Programada', width: 190),
           _columna('Lista de Precios', size: ColumnSize.L),
-          _columna('Precio Fijo', width: 120),
         ],
         rows: _filasVisibles.map((r) {
           return DataRow(
@@ -582,8 +622,9 @@ class _ReporteGruposElectrogenosPageState
               DataCell(_celda(_numero(r.entrante), align: TextAlign.right)),
               DataCell(_celda(_numero(r.saliente), align: TextAlign.right)),
               DataCell(_celda(_numero(r.disponible), align: TextAlign.right)),
-              DataCell(_celda(r.listaPrecios)),
               DataCell(_celda(_numero(r.precioFijo), align: TextAlign.right)),
+              DataCell(_celdaFechas(r)),
+              DataCell(_celda(r.listaPrecios)),
             ],
           );
         }).toList(),
@@ -624,8 +665,9 @@ class _ReporteGruposElectrogenosPageState
           _fila('Entrante', _numero(r.entrante)),
           _fila('Saliente', _numero(r.saliente)),
           _fila('Disponible', _numero(r.disponible)),
-          _fila('Lista de precios', r.listaPrecios),
           _fila('Precio fijo', _numero(r.precioFijo)),
+          _filaFechas(r),
+          _fila('Lista de precios', r.listaPrecios),
         ],
       ),
     );
@@ -647,6 +689,231 @@ class _ReporteGruposElectrogenosPageState
       ],
     ),
   );
+
+  Widget _filaFechas(ReporteGrupoElectrogeno r) => Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 120,
+          child: _seleccionable(
+            'Fecha programada',
+            style: LuvegiText.caption.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ),
+        Expanded(
+          child: r.fechasProgramadas.isEmpty
+              ? _seleccionable(
+                  _fechaProgramada(r.fechaProgramada),
+                  style: LuvegiText.body,
+                )
+              : Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => _mostrarFechasProgramadas(r),
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(0, 0),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      'Ver fechas próximas (${r.fechasProgramadas.length})',
+                      style: LuvegiText.body.copyWith(
+                        color: LuvegiColors.secondary,
+                        fontWeight: FontWeight.w700,
+                        decoration: TextDecoration.underline,
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _celdaFechas(ReporteGrupoElectrogeno r) {
+    if (r.fechasProgramadas.isEmpty) {
+      return _celda(_fechaProgramada(r.fechaProgramada));
+    }
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        onPressed: () => _mostrarFechasProgramadas(r),
+        style: TextButton.styleFrom(
+          padding: EdgeInsets.zero,
+          minimumSize: const Size(0, 0),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: Text(
+          'Ver fechas próximas (${r.fechasProgramadas.length})',
+          style: LuvegiText.caption.copyWith(
+            color: LuvegiColors.secondary,
+            fontWeight: FontWeight.w700,
+            decoration: TextDecoration.underline,
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _mostrarFechasProgramadas(ReporteGrupoElectrogeno r) {
+    _cerrarFechas();
+    final ancho = MediaQuery.sizeOf(context).width;
+    final altoLista = (r.fechasProgramadas.length * 62.0).clamp(70.0, 420.0);
+
+    final entry = OverlayEntry(
+      builder: (_) {
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _cerrarFechas,
+                child: const ColoredBox(color: Colors.black54),
+              ),
+            ),
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(LuvegiSpacing.lg),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {},
+                  child: Material(
+                    color: LuvegiColors.surface,
+                    elevation: 8,
+                    borderRadius: BorderRadius.circular(LuvegiRadius.lg),
+                    clipBehavior: Clip.antiAlias,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: ancho < 620 ? ancho - 32 : 560,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          LuvegiSpacing.lg,
+                          LuvegiSpacing.md,
+                          LuvegiSpacing.lg,
+                          LuvegiSpacing.lg,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Ingresos por OC',
+                                    style: LuvegiText.title.copyWith(
+                                      fontSize: 20,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Cerrar',
+                                  onPressed: _cerrarFechas,
+                                  icon: const Icon(Icons.close_rounded),
+                                ),
+                              ],
+                            ),
+                            Text(
+                              r.producto.isEmpty ? '—' : r.producto,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: LuvegiText.body.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              r.categoria,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: LuvegiText.caption,
+                            ),
+                            const SizedBox(height: LuvegiSpacing.md),
+                            SizedBox(
+                              height: altoLista,
+                              child: ListView.builder(
+                                padding: EdgeInsets.zero,
+                                itemCount: r.fechasProgramadas.length,
+                                itemBuilder: (_, i) =>
+                                    _itemIngreso(r.fechasProgramadas[i]),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    _overlayFechas = entry;
+    Overlay.of(context, rootOverlay: true).insert(entry);
+  }
+
+  void _cerrarFechas() {
+    final entry = _overlayFechas;
+    if (entry == null) return;
+    _overlayFechas = null;
+    entry.remove();
+  }
+
+  Widget _itemIngreso(IngresoProgramado ingreso) {
+    final oc = ingreso.oc.isEmpty
+        ? (ingreso.referencia.isEmpty ? 'Sin OC' : ingreso.referencia)
+        : ingreso.oc;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: LuvegiSpacing.sm),
+      padding: const EdgeInsets.all(LuvegiSpacing.md),
+      decoration: BoxDecoration(
+        color: LuvegiColors.surfaceHover,
+        borderRadius: BorderRadius.circular(LuvegiRadius.sm),
+        border: Border.all(color: LuvegiColors.border),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.receipt_long_rounded,
+            size: 18,
+            color: LuvegiColors.secondary,
+          ),
+          const SizedBox(width: LuvegiSpacing.sm),
+          Expanded(
+            child: Text(
+              'OC: $oc',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: LuvegiText.body.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(width: LuvegiSpacing.sm),
+          Text(
+            '${_cantidad(ingreso.cantidad)} uds',
+            style: LuvegiText.caption.copyWith(
+              color: LuvegiColors.secondary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(width: LuvegiSpacing.md),
+          Text(
+            _fechaProgramada(ingreso.fecha),
+            style: LuvegiText.caption.copyWith(
+              color: LuvegiColors.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   DataColumn2 _columna(
     String texto, {

@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:excel/excel.dart' as excel_lib;
+import 'package:file_saver/file_saver.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -2877,7 +2880,7 @@ class _EncuestaDetallePageState extends State<_EncuestaDetallePage> {
                       if (c.area.isNotEmpty) Text(c.area),
                       if (c.usuarioId != null)
                         Text(
-                          'Personal del portal',
+                          c.dni.isNotEmpty ? 'DNI: ${c.dni}' : 'DNI no registrado',
                           style: LuvegiText.caption.copyWith(
                             color: LuvegiColors.secondary,
                           ),
@@ -2946,6 +2949,7 @@ class _ParticipacionPage extends StatefulWidget {
 
 class _ParticipacionPageState extends State<_ParticipacionPage> {
   bool _cargando = true;
+  bool _exportando = false;
   String? _error;
   List<Map<String, dynamic>> _participantes = [];
   int _totalParticipantes = 0;
@@ -2983,6 +2987,73 @@ class _ParticipacionPageState extends State<_ParticipacionPage> {
     }
   }
 
+  Future<void> _exportarParticipantes() async {
+    if (_participantes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No hay participantes para exportar.')),
+      );
+      return;
+    }
+    setState(() => _exportando = true);
+    try {
+      final excel = excel_lib.Excel.createExcel();
+      final sheet = excel['Participantes'];
+      excel.delete('Sheet1');
+
+      sheet.appendRow([
+        excel_lib.TextCellValue('N°'),
+        excel_lib.TextCellValue('Nombre'),
+        excel_lib.TextCellValue('DNI'),
+        excel_lib.TextCellValue('Correo'),
+        excel_lib.TextCellValue('Rol'),
+        excel_lib.TextCellValue('Fecha'),
+        excel_lib.TextCellValue('Comprobante'),
+      ]);
+
+      var i = 0;
+      for (final v in _participantes) {
+        i++;
+        sheet.appendRow([
+          excel_lib.TextCellValue(i.toString()),
+          excel_lib.TextCellValue((v['nombre'] ?? '').toString()),
+          excel_lib.TextCellValue((v['dni'] ?? '').toString()),
+          excel_lib.TextCellValue((v['correo'] ?? '').toString()),
+          excel_lib.TextCellValue((v['rol'] ?? '').toString()),
+          excel_lib.TextCellValue((v['fecha'] ?? '').toString()),
+          excel_lib.TextCellValue((v['recibo'] ?? '').toString()),
+        ]);
+      }
+
+      final titulo = widget.encuesta.titulo
+          .replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')
+          .replaceAll(RegExp(r'_+'), '_');
+      final sufijo = titulo.isEmpty ? widget.encuesta.id.toString() : titulo;
+      final nombreArchivo = 'Participantes_$sufijo.xlsx';
+
+      if (kIsWeb) {
+        excel.save(fileName: nombreArchivo);
+      } else {
+        final fileBytes = excel.save();
+        if (fileBytes != null) {
+          await FileSaver.instance.saveFile(
+            name: nombreArchivo.replaceAll('.xlsx', ''),
+            bytes: Uint8List.fromList(fileBytes),
+            ext: 'xlsx',
+            mimeType: MimeType.microsoftExcel,
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(MensajeError.desdeExcepcion(e))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exportando = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final pct = _totalElegibles > 0
@@ -2994,6 +3065,20 @@ class _ParticipacionPageState extends State<_ParticipacionPage> {
         backgroundColor: LuvegiColors.surface,
         foregroundColor: LuvegiColors.textPrimary,
         title: const Text('Participación'),
+        actions: [
+          if (!_cargando && _error == null)
+            IconButton(
+              tooltip: 'Exportar a Excel',
+              onPressed: _exportando ? null : _exportarParticipantes,
+              icon: _exportando
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.download_outlined),
+            ),
+        ],
       ),
       body: SafeArea(
         child: _cargando
@@ -3041,6 +3126,7 @@ class _ParticipacionPageState extends State<_ParticipacionPage> {
                                 final rol = (v['rol'] ?? '').toString();
                                 final recibo = (v['recibo'] ?? '').toString();
                                 final fecha = (v['fecha'] ?? '').toString();
+                                final dni = (v['dni'] ?? '').toString();
                                 return ListTile(
                                   leading: const Icon(
                                     Icons.check_circle_outline,
@@ -3049,6 +3135,7 @@ class _ParticipacionPageState extends State<_ParticipacionPage> {
                                   title: Text(nombre),
                                   subtitle: Text(
                                     [
+                                      if (dni.isNotEmpty) 'DNI: $dni',
                                       if (correo.isNotEmpty) correo,
                                       if (rol.isNotEmpty) rol,
                                       if (fecha.isNotEmpty) fecha,

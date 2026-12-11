@@ -521,6 +521,109 @@ class _DetalleTicketPageState extends State<DetalleTicketPage> {
     }
   }
 
+  Future<TicketCategoria?> _crearSubcategoriaInline(int padreId) async {
+    final nombreCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    String? error;
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          icon: const Icon(
+            Icons.add_circle_outline,
+            color: LuvegiColors.secondary,
+          ),
+          title: const Text('Nueva subcategoría'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: nombreCtrl,
+                autofocus: true,
+                maxLength: 80,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  labelText: 'Nombre *',
+                  errorText: error,
+                ),
+              ),
+              const SizedBox(height: LuvegiSpacing.sm),
+              TextField(
+                controller: descCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Descripción (opcional)',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (nombreCtrl.text.trim().isEmpty) {
+                  setDialogState(() => error = 'Ingresa un nombre.');
+                  return;
+                }
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('Crear'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final nombre = nombreCtrl.text.trim();
+    final descripcion = descCtrl.text.trim();
+    nombreCtrl.dispose();
+    descCtrl.dispose();
+
+    if (confirmar != true || nombre.isEmpty) return null;
+
+    try {
+      await _service.crearSubcategoria(
+        token: widget.token,
+        padreId: padreId,
+        nombre: nombre,
+        descripcion: descripcion,
+      );
+    } on TicketApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return null;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se pudo crear la subcategoría.'),
+          ),
+        );
+      }
+      return null;
+    }
+
+    try {
+      final lista = await _service.listarSubcategorias(
+        token: widget.token,
+        padreId: padreId,
+      );
+      for (final s in lista) {
+        if (s.nombre.toLowerCase() == nombre.toLowerCase()) return s;
+      }
+      return lista.isNotEmpty ? lista.last : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _cambiarSubcategoria() async {
     final detalle = _detalle;
     if (detalle == null || _guardando) return;
@@ -558,7 +661,7 @@ class _DetalleTicketPageState extends State<DetalleTicketPage> {
     }
     if (!mounted) return;
 
-    if (subcategorias.isEmpty) {
+    if (subcategorias.isEmpty && !widget.esAdminTickets) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('La categoría no tiene subcategorías configuradas.'),
@@ -573,57 +676,93 @@ class _DetalleTicketPageState extends State<DetalleTicketPage> {
       context: context,
       builder: (dialogContext) {
         int? elegido = actualId > 0 ? actualId : null;
+        List<TicketCategoria> items = List<TicketCategoria>.from(subcategorias);
         return StatefulBuilder(
-          builder: (context, setDialogState) => AlertDialog(
-            icon: const Icon(
-              Icons.account_tree_outlined,
-              color: LuvegiColors.secondary,
-            ),
-            title: const Text('Asignar subcategoría'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Categoría: ${detalle.ticket.categoria}',
-                  style: LuvegiText.caption,
-                ),
-                const SizedBox(height: LuvegiSpacing.md),
-                DropdownButtonFormField<int>(
-                  initialValue: elegido,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Subcategoría *',
+          builder: (context, setDialogState) {
+            if (elegido != null && !items.any((s) => s.id == elegido)) {
+              elegido = null;
+            }
+            return AlertDialog(
+              icon: const Icon(
+                Icons.account_tree_outlined,
+                color: LuvegiColors.secondary,
+              ),
+              title: const Text('Asignar subcategoría'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Categoría: ${detalle.ticket.categoria}',
+                    style: LuvegiText.caption,
                   ),
-                  items: subcategorias
-                      .map(
-                        (s) => DropdownMenuItem(
-                          value: s.id,
-                          child: Text(
-                            s.nombre,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) => setDialogState(() => elegido = v),
+                  const SizedBox(height: LuvegiSpacing.md),
+                  if (items.isNotEmpty)
+                    DropdownButtonFormField<int>(
+                      initialValue: elegido,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Subcategoría *',
+                      ),
+                      items: items
+                          .map(
+                            (s) => DropdownMenuItem(
+                              value: s.id,
+                              child: Text(
+                                s.nombre,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) => setDialogState(() => elegido = v),
+                    )
+                  else
+                    Text(
+                      'Esta categoría aún no tiene subcategorías.',
+                      style: LuvegiText.caption,
+                    ),
+                  if (widget.esAdminTickets) ...[
+                    const SizedBox(height: LuvegiSpacing.sm),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () async {
+                          final nueva = await _crearSubcategoriaInline(
+                            categoriaId,
+                          );
+                          if (nueva == null) return;
+                          setDialogState(() {
+                            if (!items.any((s) => s.id == nueva.id)) {
+                              items = [...items, nueva];
+                            }
+                            elegido = nueva.id;
+                          });
+                        },
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Nueva subcategoría'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancelar'),
+                ),
+                FilledButton(
+                  onPressed: elegido == null
+                      ? null
+                      : () => Navigator.pop(dialogContext, elegido),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: LuvegiColors.secondary,
+                  ),
+                  child: const Text('Asignar'),
                 ),
               ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Cancelar'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext, elegido),
-                style: FilledButton.styleFrom(
-                  backgroundColor: LuvegiColors.secondary,
-                ),
-                child: const Text('Asignar'),
-              ),
-            ],
-          ),
+            );
+          },
         );
       },
     );

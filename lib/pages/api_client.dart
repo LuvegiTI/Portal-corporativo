@@ -112,7 +112,18 @@ class ApiClient {
       final token = prefs.getString('token');
       if (token == null || token.isEmpty) return;
 
-      await prefs.clear();
+      for (final clave in const [
+        'isLogged',
+        'token',
+        'rol',
+        'nombre',
+        'correo',
+        'usuarioId',
+        'permisos',
+        'sesionVersion',
+      ]) {
+        await prefs.remove(clave);
+      }
 
       navigatorKey.currentState?.pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const LoginPage()),

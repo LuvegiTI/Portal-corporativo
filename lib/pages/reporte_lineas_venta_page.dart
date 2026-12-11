@@ -1,17 +1,20 @@
 import 'package:data_table_2/data_table_2.dart';
+import 'package:file_saver/file_saver.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../design_system/luvegi_button.dart';
 import '../design_system/luvegi_card.dart';
 import '../design_system/luvegi_loading.dart';
+import '../design_system/luvegi_report_viewport.dart';
 import '../models/reporte_linea_venta.dart';
 import '../services/reporte_lineas_venta_service.dart';
 import '../theme/luvegi_colors.dart';
 import '../theme/luvegi_radius.dart';
 import '../theme/luvegi_spacing.dart';
 import '../theme/luvegi_text.dart';
+import '../utils/mensaje_error.dart';
 
 class ReporteLineasVentaPage extends StatefulWidget {
   final String token;
@@ -35,6 +38,7 @@ class _ReporteLineasVentaPageState extends State<ReporteLineasVentaPage>
   DateTime? fechaFin;
 
   bool cargando = false;
+  bool exportando = false;
   bool soloPendientesEntrega = false;
   String? error;
 
@@ -172,9 +176,10 @@ class _ReporteLineasVentaPageState extends State<ReporteLineasVentaPage>
         elapsed = 0;
       });
     } finally {
-      if (!mounted) return;
-      detenerProgreso();
-      setState(() => cargando = false);
+      if (mounted) {
+        detenerProgreso();
+        setState(() => cargando = false);
+      }
     }
   }
 
@@ -202,17 +207,50 @@ class _ReporteLineasVentaPageState extends State<ReporteLineasVentaPage>
 
     final fi = formatterBackend.format(fechaInicio!);
     final ff = formatterBackend.format(fechaFin!);
-    final pendientes = soloPendientesEntrega ? '1' : '0';
 
-    final url = Uri.parse(
-      'https://portal.luvegi.com/api_luvegi/exportar_reporte_lineas_venta.php'
-      '?fecha_inicio=$fi'
-      '&fecha_fin=$ff'
-      '&pendientes_entrega=$pendientes'
-      '&token=${widget.token}',
+    setState(() {
+      error = null;
+      exportando = true;
+    });
+    iniciarProgreso(
+      titulo: 'Generando Excel',
+      pasos: const [
+        'Preparando la exportación',
+        'Reuniendo los datos de ventas',
+        'Generando el archivo',
+        'Descargando el archivo',
+      ],
     );
-
-    await launchUrl(url, mode: LaunchMode.externalApplication);
+    try {
+      final bytes = await _service.descargarCsv(
+        token: widget.token,
+        fechaInicio: fi,
+        fechaFin: ff,
+        pendientesEntrega: soloPendientesEntrega,
+      );
+      final nombre = 'Reporte_Lineas_Venta_${fi}_al_$ff'
+          '${soloPendientesEntrega ? '_pendientes' : ''}';
+      await FileSaver.instance.saveFile(
+        name: nombre,
+        bytes: Uint8List.fromList(bytes),
+        ext: 'csv',
+        mimeType: MimeType.csv,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Reporte descargado.'),
+          backgroundColor: LuvegiColors.success,
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => error = MensajeError.desdeExcepcion(e));
+      }
+    } finally {
+      detenerProgreso();
+      if (mounted) setState(() => exportando = false);
+    }
   }
 
   String fechaLabel(DateTime? fecha) {
@@ -409,9 +447,12 @@ class _ReporteLineasVentaPageState extends State<ReporteLineasVentaPage>
           onPressed: cargando ? null : () => buscar(nuevaPagina: 1),
         ),
         LuvegiButton.secondary(
-          text: 'Exportar Excel',
-          icon: Icons.download_rounded,
-          onPressed: cargando || !puedeExportar ? null : exportarExcel,
+          text: exportando ? 'Exportando...' : 'Exportar Excel',
+          icon: exportando ? null : Icons.download_rounded,
+          loading: exportando,
+          onPressed: cargando || exportando || !puedeExportar
+              ? null
+              : exportarExcel,
         ),
       ],
     );
@@ -594,7 +635,8 @@ class _ReporteLineasVentaPageState extends State<ReporteLineasVentaPage>
   }
 
   Widget _buildDesktopLayout() {
-    return Padding(
+    return LuvegiReportViewport(
+      child: Padding(
       padding: const EdgeInsets.all(LuvegiSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -617,6 +659,7 @@ class _ReporteLineasVentaPageState extends State<ReporteLineasVentaPage>
 
           Expanded(child: _buildResultsBody()),
         ],
+      ),
       ),
     );
   }
@@ -815,7 +858,7 @@ class _ReporteLineasVentaPageState extends State<ReporteLineasVentaPage>
   }
 
   Widget _buildResultsBody({bool tarjetas = false}) {
-    if (cargando) {
+    if (cargando || exportando) {
       return buildProgreso();
     }
 

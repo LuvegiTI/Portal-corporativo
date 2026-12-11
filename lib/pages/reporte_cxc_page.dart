@@ -10,6 +10,7 @@ import 'package:intl/intl.dart';
 import '../design_system/luvegi_button.dart';
 import '../design_system/luvegi_card.dart';
 import '../design_system/luvegi_loading.dart';
+import '../design_system/luvegi_report_viewport.dart';
 import '../models/reporte_cxc.dart';
 import '../services/reporte_cxc_service.dart';
 import '../theme/luvegi_colors.dart';
@@ -241,6 +242,16 @@ class _ReporteCxcPageState extends State<ReporteCxcPage>
     }
 
     setState(() => exportando = true);
+
+    iniciarProgreso(
+      titulo: 'Generando Excel',
+      pasos: const [
+        'Preparando la exportación',
+        'Reuniendo las cuentas por cobrar',
+        'Creando el archivo Excel',
+        'Guardando el archivo',
+      ],
+    );
 
     try {
       final excel = excel_lib.Excel.createExcel();
@@ -476,6 +487,7 @@ class _ReporteCxcPageState extends State<ReporteCxcPage>
         );
       }
     } finally {
+      detenerProgreso();
       if (mounted) setState(() => exportando = false);
     }
   }
@@ -897,7 +909,7 @@ class _ReporteCxcPageState extends State<ReporteCxcPage>
   }
 
   Widget _buildResultsBody({bool tarjetas = false}) {
-    if (cargando) {
+    if (cargando || exportando) {
       return buildProgreso();
     }
 
@@ -1091,7 +1103,8 @@ class _ReporteCxcPageState extends State<ReporteCxcPage>
   }
 
   Widget _buildDesktopLayout() {
-    return Padding(
+    return LuvegiReportViewport(
+      child: Padding(
       padding: const EdgeInsets.all(LuvegiSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1117,6 +1130,7 @@ class _ReporteCxcPageState extends State<ReporteCxcPage>
           const SizedBox(height: LuvegiSpacing.sm),
           _paginacion(),
         ],
+      ),
       ),
     );
   }

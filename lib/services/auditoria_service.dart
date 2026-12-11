@@ -79,6 +79,28 @@ class AuditoriaService {
     return _decode(response);
   }
 
+  Future<void> marcarOffline(String token) async {
+    final response = await http.post(
+      Uri.parse('$baseUrl/auditoria.php?action=marcar_offline'),
+      headers: _headers(token),
+      body: '{}',
+    );
+    _decode(response);
+  }
+
+  Future<Map<String, dynamic>> usuariosOnline(
+    String token, {
+    int minutos = 5,
+  }) async {
+    final response = await http.get(
+      Uri.parse(
+        '$baseUrl/auditoria.php?action=usuarios_online&minutos=$minutos',
+      ),
+      headers: _headers(token),
+    );
+    return _decode(response);
+  }
+
   // Lista de usuarios con actividad en la bitácora (para el filtro).
   Future<List<String>> listarUsuarios(String token) async {
     final response = await http.get(

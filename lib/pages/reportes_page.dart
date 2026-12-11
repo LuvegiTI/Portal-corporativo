@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../design_system/luvegi_button.dart';
 import '../design_system/luvegi_card.dart';
 import '../design_system/luvegi_loading.dart';
+import '../design_system/luvegi_report_viewport.dart';
 import '../design_system/luvegi_text_field.dart';
 import '../services/reportes_service.dart';
 import '../theme/luvegi_colors.dart';
@@ -165,7 +166,9 @@ class _ReportesPageState extends State<ReportesPage> with LuvegiProgresoMixin {
 
     return Scaffold(
       backgroundColor: LuvegiColors.background,
-      body: Padding(
+      body: LuvegiReportViewport(
+        enabled: !compacto,
+        child: Padding(
         padding: EdgeInsets.all(compacto ? LuvegiSpacing.md : LuvegiSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -196,6 +199,7 @@ class _ReportesPageState extends State<ReportesPage> with LuvegiProgresoMixin {
                   : _buildGraficos(),
             ),
           ],
+        ),
         ),
       ),
     );

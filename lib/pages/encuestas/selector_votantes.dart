@@ -59,27 +59,22 @@ Future<List<int>?> mostrarSelectorVotantes({
       controllers: [filtroCtrl],
       builder: (ctx, setDialogState) {
         final q = filtroCtrl.text.trim().toLowerCase();
-        final filtrados = q.isEmpty
-            ? personas
-            : personas.where((p) {
-                final n = (p['nombre'] ?? '').toString().toLowerCase();
-                final c = (p['correo'] ?? '').toString().toLowerCase();
-                final a = (p['areas'] ?? '').toString().toLowerCase();
-                final r = (p['rol_nombre'] ?? '').toString().toLowerCase();
-                return n.contains(q) ||
-                    c.contains(q) ||
-                    a.contains(q) ||
-                    r.contains(q);
-              }).toList();
-
-        // Agrupado por area: con ~150 personas una lista plana es ilegible.
-        final grupos = <String, List<Map<String, dynamic>>>{};
-        for (final p in filtrados) {
-          final area = (p['areas'] ?? '').toString().trim();
-          final clave = area.isEmpty ? 'Sin area asignada' : area;
-          grupos.putIfAbsent(clave, () => <Map<String, dynamic>>[]).add(p);
-        }
-        final claves = grupos.keys.toList()..sort();
+        final filtrados = (q.isEmpty
+                ? List<Map<String, dynamic>>.from(personas)
+                : personas.where((p) {
+                    final n = (p['nombre'] ?? '').toString().toLowerCase();
+                    final c = (p['correo'] ?? '').toString().toLowerCase();
+                    final a = (p['areas'] ?? '').toString().toLowerCase();
+                    final r = (p['rol_nombre'] ?? '').toString().toLowerCase();
+                    return n.contains(q) ||
+                        c.contains(q) ||
+                        a.contains(q) ||
+                        r.contains(q);
+                  }).toList())
+            ..sort(
+              (a, b) => _claveAlfabetica((a['nombre'] ?? '').toString())
+                  .compareTo(_claveAlfabetica((b['nombre'] ?? '').toString())),
+            );
 
         // Ancho y alto fijos: el AlertDialog pide el ancho intrinseco de su
         // contenido y un viewport sin ancho fijo revienta.
@@ -217,89 +212,18 @@ Future<List<int>?> mostrarSelectorVotantes({
                 SizedBox(
                   width: anchoLista,
                   height: altoLista,
-                  child: ListView.builder(
-                    itemCount: claves.length,
-                    itemBuilder: (_, i) {
-                      final clave = claves[i];
-                      final miembros = grupos[clave]!;
-                      final ids = miembros
-                          .map((p) => (p['id'] as num).toInt())
-                          .toList();
-                      final todos = ids.every(
-                        (id) => seleccionados.contains(id),
-                      );
-
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            width: double.infinity,
-                            margin: const EdgeInsets.only(top: 10),
-                            padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
-                            decoration: const BoxDecoration(
-                              border: Border(
-                                bottom: BorderSide(color: LuvegiColors.border),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    clave.toUpperCase(),
-                                    style: LuvegiText.caption.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 11,
-                                      letterSpacing: 0.6,
-                                      color: LuvegiColors.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  '${miembros.length}',
-                                  style: LuvegiText.caption.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    color: LuvegiColors.textSecondary,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                InkWell(
-                                  onTap: () => setDialogState(() {
-                                    if (todos) {
-                                      for (final id in ids) {
-                                        seleccionados.remove(id);
-                                      }
-                                    } else {
-                                      seleccionados.addAll(ids);
-                                    }
-                                  }),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: todos
-                                          ? LuvegiColors.error
-                                          : LuvegiColors.menuHover,
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Text(
-                                      todos ? 'Quitar' : 'Marcar todos',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: todos
-                                            ? Colors.white
-                                            : LuvegiColors.secondary,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
+                  child: filtrados.isEmpty
+                      ? Center(
+                          child: Text(
+                            'Sin coincidencias.',
+                            style: LuvegiText.caption,
                           ),
-                          ...miembros.map(
-                            (p) => _filaPersona(
+                        )
+                      : ListView.builder(
+                          itemCount: filtrados.length,
+                          itemBuilder: (_, i) {
+                            final p = filtrados[i];
+                            return _filaPersona(
                               p,
                               seleccionado: seleccionados.contains(
                                 (p['id'] as num).toInt(),
@@ -313,12 +237,9 @@ Future<List<int>?> mostrarSelectorVotantes({
                                 }
                               }),
                               token: token,
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
+                            );
+                          },
+                        ),
                 ),
               ],
             ),
@@ -378,6 +299,7 @@ Widget _filaPersona(
   final nombre = (persona['nombre'] ?? '').toString();
   final areas = (persona['areas'] ?? '').toString();
   final fotoUrl = (persona['foto_url'] ?? '').toString();
+  final dni = (persona['dni'] ?? '').toString();
 
   return InkWell(
     onTap: onTap,
@@ -448,6 +370,16 @@ Widget _filaPersona(
                     height: 1.2,
                   ),
                 ),
+                Text(
+                  dni.isNotEmpty ? 'DNI: $dni' : 'DNI no registrado',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: LuvegiText.caption.copyWith(
+                    fontSize: 11,
+                    color: LuvegiColors.secondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
                 if (areas.isNotEmpty)
                   Text(
                     areas,
@@ -462,6 +394,17 @@ Widget _filaPersona(
       ),
     ),
   );
+}
+
+/// Clave para ordenar alfabéticamente ignorando mayúsculas y tildes.
+String _claveAlfabetica(String texto) {
+  const conTilde = 'áàäâãéèëêíìïîóòöôõúùüûñç';
+  const sinTilde = 'aaaaaeeeeiiiiooooouuuunc';
+  var resultado = texto.trim().toLowerCase();
+  for (var i = 0; i < conTilde.length; i++) {
+    resultado = resultado.replaceAll(conTilde[i], sinTilde[i]);
+  }
+  return resultado;
 }
 
 String _iniciales(String nombre) {

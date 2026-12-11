@@ -30,7 +30,7 @@ class ReporteOrdenCompraService {
             'limite': pageSize,
           }),
         )
-        .timeout(const Duration(seconds: 30));
+        .timeout(const Duration(seconds: 90));
 
     Map<String, dynamic> body;
     try {

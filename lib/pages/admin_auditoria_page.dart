@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:data_table_2/data_table_2.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../design_system/luvegi_card.dart';
 import '../services/auditoria_service.dart';
@@ -39,6 +43,13 @@ class _AdminAuditoriaPageState extends State<AdminAuditoriaPage> {
   int _pagina = 1;
   int _totalPaginas = 1;
   static const int _pageSize = 20;
+  int? _usuariosActivos;
+  int? _usuariosTotal;
+  List<Map<String, dynamic>> _online = [];
+  int _onlineTotal = 0;
+  bool _cargandoOnline = false;
+  String? _errorOnline;
+  Timer? _onlineTimer;
 
   int get _exitos => _logins.where((r) => r['exito']?.toString() == '1').length;
 
@@ -48,14 +59,61 @@ class _AdminAuditoriaPageState extends State<AdminAuditoriaPage> {
   void initState() {
     super.initState();
     _cargarUsuarios();
+    _cargarUsuariosActivos();
+    _cargarOnline();
     _cargar();
+    _onlineTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _cargarOnline(silencioso: true),
+    );
   }
 
   @override
   void dispose() {
+    _onlineTimer?.cancel();
     _desdeCtrl.dispose();
     _hastaCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _cargarOnline({bool silencioso = false}) async {
+    if (!silencioso) {
+      setState(() {
+        _cargandoOnline = true;
+        _errorOnline = null;
+      });
+    }
+    try {
+      final data = await _api.usuariosOnline(widget.token);
+      if (!mounted) return;
+      final raw = data['usuarios'];
+      final usuarios = raw is List
+          ? raw
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList()
+          : <Map<String, dynamic>>[];
+      setState(() {
+        _online = usuarios;
+        _onlineTotal =
+            (data['total'] as num?)?.toInt() ?? usuarios.length;
+        _errorOnline = null;
+      });
+    } catch (e) {
+      if (mounted && !silencioso) {
+        setState(() => _errorOnline = MensajeError.desdeExcepcion(e));
+      }
+    } finally {
+      if (mounted && !silencioso) {
+        setState(() => _cargandoOnline = false);
+      }
+    }
+  }
+
+  void _recargarTodo() {
+    _cargarOnline();
+    _cargarUsuariosActivos();
+    _cargar(pagina: _pagina);
   }
 
   Future<void> _cargarUsuarios() async {
@@ -63,6 +121,27 @@ class _AdminAuditoriaPageState extends State<AdminAuditoriaPage> {
       final usuarios = await _api.listarUsuarios(widget.token);
       if (!mounted) return;
       setState(() => _usuariosDisponibles = usuarios);
+    } catch (_) {}
+  }
+
+  Future<void> _cargarUsuariosActivos() async {
+    try {
+      final url = Uri.parse('https://portal.luvegi.com/api_luvegi/admin_usuarios.php?action=listar');
+      final resp = await http.get(url, headers: {
+        'Authorization': 'Bearer ${widget.token}',
+        'Content-Type': 'application/json',
+      });
+      if (resp.statusCode != 200) return;
+      final body = json.decode(resp.body);
+      if (body['ok'] != true) return;
+      final datos = body['data'] ?? {};
+      final List lista = (datos['usuarios'] as List?) ?? const [];
+      final activos = lista.where((u) => (u['activo'] ?? '').toString() == '1').length;
+      if (!mounted) return;
+      setState(() {
+        _usuariosActivos = activos;
+        _usuariosTotal = lista.length;
+      });
     } catch (_) {}
   }
 
@@ -186,7 +265,7 @@ class _AdminAuditoriaPageState extends State<AdminAuditoriaPage> {
         actions: [
           IconButton(
             tooltip: 'Recargar',
-            onPressed: () => _cargar(pagina: _pagina),
+            onPressed: _recargarTodo,
             icon: const Icon(Icons.refresh_rounded),
           ),
           const SizedBox(width: LuvegiSpacing.sm),
@@ -269,48 +348,69 @@ class _AdminAuditoriaPageState extends State<AdminAuditoriaPage> {
 
   Widget _resumen() {
     final esLogin = _tipo == 'login';
-    return Row(
+    return Wrap(
+      spacing: LuvegiSpacing.sm,
+      runSpacing: LuvegiSpacing.sm,
       children: [
-        _miniStat(
-          icon: Icons.receipt_long_rounded,
-          label: 'Registros',
-          color: LuvegiColors.secondary,
-          value: Text('$_total', style: LuvegiText.title),
+        SizedBox(
+          width: 220,
+          child: _miniStat(
+            icon: Icons.receipt_long_rounded,
+            label: 'Registros',
+            color: LuvegiColors.secondary,
+            value: Text('$_total', style: LuvegiText.title),
+          ),
         ),
-        const SizedBox(width: LuvegiSpacing.sm),
-        _miniStat(
-          icon: Icons.menu_book_rounded,
-          label: 'Página',
-          color: LuvegiColors.info,
-          value: Text('$_pagina / $_totalPaginas', style: LuvegiText.title),
+        SizedBox(
+          width: 220,
+          child: _miniStat(
+            icon: Icons.menu_book_rounded,
+            label: 'Página',
+            color: LuvegiColors.info,
+            value: Text('$_pagina / $_totalPaginas', style: LuvegiText.title),
+          ),
         ),
-        const SizedBox(width: LuvegiSpacing.sm),
-        if (esLogin) ...[
-          _miniStat(
-            icon: Icons.done_all_rounded,
-            label: 'Resultado (vista)',
-            color: LuvegiColors.success,
-            value: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _puntoColor(LuvegiColors.success),
-                const SizedBox(width: 4),
-                Text('$_exitos', style: LuvegiText.title),
-                const SizedBox(width: 10),
-                _puntoColor(LuvegiColors.error),
-                const SizedBox(width: 4),
-                Text('$_fallos', style: LuvegiText.title),
-              ],
+        if (_usuariosActivos != null && _usuariosTotal != null)
+          SizedBox(
+            width: 220,
+            child: _miniStat(
+              icon: Icons.people_alt_rounded,
+              label: 'Usuarios activos',
+              color: LuvegiColors.success,
+              value: Text('$_usuariosActivos / $_usuariosTotal', style: LuvegiText.title),
             ),
           ),
-        ] else ...[
-          _miniStat(
-            icon: Icons.category_rounded,
-            label: 'Acciones',
-            color: LuvegiColors.warning,
-            value: Text('${_acciones.length}', style: LuvegiText.title),
+        if (esLogin)
+          SizedBox(
+            width: 260,
+            child: _miniStat(
+              icon: Icons.done_all_rounded,
+              label: 'Resultado (vista)',
+              color: LuvegiColors.success,
+              value: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _puntoColor(LuvegiColors.success),
+                  const SizedBox(width: 4),
+                  Text('$_exitos', style: LuvegiText.title),
+                  const SizedBox(width: 10),
+                  _puntoColor(LuvegiColors.error),
+                  const SizedBox(width: 4),
+                  Text('$_fallos', style: LuvegiText.title),
+                ],
+              ),
+            ),
+          )
+        else
+          SizedBox(
+            width: 220,
+            child: _miniStat(
+              icon: Icons.category_rounded,
+              label: 'Acciones',
+              color: LuvegiColors.warning,
+              value: Text('${_acciones.length}', style: LuvegiText.title),
+            ),
           ),
-        ],
       ],
     );
   }
@@ -332,43 +432,246 @@ class _AdminAuditoriaPageState extends State<AdminAuditoriaPage> {
     required Widget value,
     required Color color,
   }) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: LuvegiSpacing.md,
-          vertical: LuvegiSpacing.sm + 2,
-        ),
-        decoration: BoxDecoration(
-          color: LuvegiColors.surface,
-          borderRadius: BorderRadius.circular(LuvegiRadius.lg),
-          border: Border.all(color: LuvegiColors.border),
-          boxShadow: LuvegiShadows.card,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(LuvegiRadius.sm),
-              ),
-              child: Icon(icon, color: color, size: 18),
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: LuvegiSpacing.md,
+        vertical: LuvegiSpacing.sm + 2,
+      ),
+      decoration: BoxDecoration(
+        color: LuvegiColors.surface,
+        borderRadius: BorderRadius.circular(LuvegiRadius.lg),
+        border: Border.all(color: LuvegiColors.border),
+        boxShadow: LuvegiShadows.card,
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(LuvegiRadius.sm),
             ),
-            const SizedBox(width: LuvegiSpacing.sm + 2),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(label, style: LuvegiText.caption),
-                  const SizedBox(height: 1),
-                  value,
-                ],
+            child: Icon(icon, color: color, size: 18),
+          ),
+          const SizedBox(width: LuvegiSpacing.sm + 2),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(label, style: LuvegiText.caption),
+                const SizedBox(height: 1),
+                value,
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ============================================================
+  // USUARIOS EN LÍNEA
+  // ============================================================
+
+  Widget _buildOnlineCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(LuvegiSpacing.md),
+      decoration: BoxDecoration(
+        color: LuvegiColors.surface,
+        borderRadius: BorderRadius.circular(LuvegiRadius.lg),
+        border: Border.all(color: LuvegiColors.border),
+        boxShadow: LuvegiShadows.card,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: LuvegiColors.success.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(LuvegiRadius.sm),
+                ),
+                child: const Icon(
+                  Icons.wifi_tethering_rounded,
+                  color: LuvegiColors.success,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: LuvegiSpacing.sm + 2),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Usuarios en línea', style: LuvegiText.label),
+                    Text(
+                      'Activos en los últimos 5 minutos',
+                      style: LuvegiText.caption,
+                    ),
+                  ],
+                ),
+              ),
+              if (_cargandoOnline)
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: LuvegiColors.secondary,
+                  ),
+                )
+              else
+                Text('$_onlineTotal', style: LuvegiText.title),
+              IconButton(
+                tooltip: 'Actualizar en línea',
+                onPressed: _cargarOnline,
+                icon: const Icon(Icons.refresh_rounded, size: 20),
+              ),
+            ],
+          ),
+          if (_errorOnline != null) ...[
+            const SizedBox(height: LuvegiSpacing.sm),
+            Text(
+              _errorOnline!,
+              style: LuvegiText.caption.copyWith(color: LuvegiColors.error),
+            ),
+          ] else if (!_cargandoOnline && _online.isEmpty) ...[
+            const SizedBox(height: LuvegiSpacing.sm),
+            Text(
+              'No hay usuarios en línea en este momento.',
+              style: LuvegiText.bodySecondary,
+            ),
+          ] else if (_online.isNotEmpty) ...[
+            const SizedBox(height: LuvegiSpacing.sm + 2),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final u in _online.take(8)) _chipOnline(u),
+                if (_online.length > 8)
+                  ActionChip(
+                    label: Text('+${_online.length - 8} más'),
+                    onPressed: _mostrarOnline,
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _chipOnline(Map<String, dynamic> u) {
+    final nombre = (u['nombre'] ?? u['usuario'] ?? 'Usuario').toString();
+    final rol = (u['rol'] ?? '').toString();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: LuvegiColors.surfaceHover,
+        borderRadius: BorderRadius.circular(30),
+        border: Border.all(color: LuvegiColors.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircleAvatar(
+            radius: 9,
+            backgroundColor: LuvegiColors.success,
+            child: Text(
+              _inicialNombre(nombre),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 9,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            nombre,
+            style: LuvegiText.caption.copyWith(fontWeight: FontWeight.w700),
+          ),
+          if (rol.isNotEmpty) ...[
+            const SizedBox(width: 6),
+            Text(
+              '· $rol',
+              style: LuvegiText.caption.copyWith(
+                color: LuvegiColors.textSecondary,
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  String _inicialNombre(String nombre) {
+    final limpio = nombre.trim();
+    if (limpio.isEmpty) return '?';
+    return limpio.substring(0, 1).toUpperCase();
+  }
+
+  void _mostrarOnline() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(LuvegiRadius.lg),
         ),
+        title: const Text('Usuarios en línea'),
+        content: SizedBox(
+          width: 440,
+          height: 420,
+          child: ListView.separated(
+            itemCount: _online.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (_, i) {
+              final u = _online[i];
+              final nombre = (u['nombre'] ?? 'Usuario').toString();
+              final correo = (u['usuario'] ?? '').toString();
+              final rol = (u['rol'] ?? '').toString();
+              final actividad = _fmtFecha(u['ultima_actividad']);
+              return ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: LuvegiColors.success.withValues(alpha: 0.15),
+                  child: Text(
+                    _inicialNombre(nombre),
+                    style: const TextStyle(
+                      color: LuvegiColors.success,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                title: Text(nombre),
+                subtitle: Text(
+                  [
+                    if (correo.isNotEmpty) correo,
+                    if (rol.isNotEmpty) rol,
+                    'Activo: $actividad',
+                  ].join(' · '),
+                  style: LuvegiText.caption,
+                ),
+                trailing: const Icon(
+                  Icons.circle,
+                  size: 10,
+                  color: LuvegiColors.success,
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cerrar'),
+          ),
+        ],
       ),
     );
   }
@@ -1268,6 +1571,8 @@ class _AdminAuditoriaPageState extends State<AdminAuditoriaPage> {
             _segmentos(),
             const SizedBox(height: LuvegiSpacing.md),
             _resumen(),
+            const SizedBox(height: LuvegiSpacing.md),
+            _buildOnlineCard(),
             const SizedBox(height: LuvegiSpacing.md),
             _buildFiltros(compacto),
             if (_error != null) ...[
